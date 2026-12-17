@@ -8,13 +8,17 @@ const RESUME_WALK_DELAY = 4000; // ms dopo la fine dell'hover prima di riprender
 const HOVER_SCRATCH_DELAY = 6000; // ms di hover senza click dopo cui il pet graffia
 const SCRATCH_CLICKS = 6;         // click di fila dopo cui il pet graffia
 const CLICK_STREAK_GAP = 2000;    // ms massimi tra un click e il successivo perché contino "di fila"
+// ms senza che nessuno lo tocchi dopo cui il pet si addormenta (VITE_SLEEP_DELAY_MS serve solo ai test, per non aspettare 5 minuti)
+const SLEEP_DELAY = Number(import.meta.env.VITE_SLEEP_DELAY_MS) || 5 * 60 * 1000;
 
 export default function App() {
-    // idle | drag | jump | walk | wallScratch | run | scratch | alarm
+    // idle | drag | jump | walk | wallScratch | run | scratch | alarm | sleep
     const [action, setAction] = useState("idle");
     const [isHovered, setIsHovered] = useState(false);
     const [facing, setFacing] = useState(NATIVE_FACING);
     const [onRightHalf, setOnRightHalf] = useState(false);
+    // testo che compare fermando il mouse sul pet: "Miao!", o la prossima pausa se la sveglia è accesa
+    const [hint, setHint] = useState(null);
 
     const actionRef = useRef("idle");
     const hoverRef = useRef(false);
@@ -31,6 +35,7 @@ export default function App() {
     const isWalkPaused = useRef(false); // camminata fermata dall'hover, da riprendere
     const isPlaySelecting = useRef(false); // "Giochiamo": si aspetta il click sullo schermo
     const isAlarmRef = useRef(false); // pausa della sveglia: salta finché non lo si clicca
+    const sleepTimeout = useRef(null); // si addormenta dopo SLEEP_DELAY ms senza che nessuno lo tocchi
 
     function changeAction(next) {
         // durante la pausa ogni altra azione aspetta: il pet salta finché il click non la chiude
@@ -46,6 +51,7 @@ export default function App() {
         clearTimeout(resumeTimeout.current);
         clearTimeout(jumpTimeout.current);
         clearTimeout(hoverScratchTimeout.current);
+        clearTimeout(sleepTimeout.current);
         isWalkPaused.current = false;
         isPlaySelecting.current = false;
         clickStreak.current = 0;
@@ -54,6 +60,7 @@ export default function App() {
         window.petAPI?.cancelRun?.();
         window.petAPI?.cancelWalk?.(true);
 
+        // se dormiva, la pausa lo sveglia: changeAction lascia passare "alarm"
         isAlarmRef.current = true;
         changeAction("alarm");
     }
@@ -66,6 +73,49 @@ export default function App() {
         changeAction("idle");
         scheduleWalk();
         armHoverScratch();
+        armSleep();
+    }
+
+    // Dopo SLEEP_DELAY ms senza che nessuno lo tocchi (mouse sopra di lui, clic, menu) il pet si addormenta.
+    // Ogni tocco fa ripartire il conto alla rovescia.
+    function armSleep() {
+        clearTimeout(sleepTimeout.current);
+
+        if (actionRef.current === "sleep" || isAlarmRef.current) return;
+
+        sleepTimeout.current = setTimeout(startSleep, SLEEP_DELAY);
+    }
+
+    function startSleep() {
+        // si addormenta solo da fermo o in cammino; se sta facendo altro, o c'è il mouse sopra, riprova più tardi
+        const calm = actionRef.current === "idle" || isWalking();
+
+        if (!calm || hoverRef.current || isPlaySelecting.current || isAlarmRef.current) {
+            armSleep();
+            return;
+        }
+
+        clearTimeout(walkTimeout.current);
+        clearTimeout(resumeTimeout.current);
+        clearTimeout(hoverScratchTimeout.current);
+        isWalkPaused.current = false;
+
+        // se stava camminando, si ferma dov'è
+        window.petAPI?.cancelWalk?.(true);
+        setFacing(NATIVE_FACING);
+        changeAction("sleep");
+    }
+
+    // Un clic (o il menu) lo sveglia: torna normale e riprende la sua vita. Dice se stava dormendo.
+    function wake() {
+        if (actionRef.current !== "sleep") return false;
+
+        setFacing(NATIVE_FACING);
+        changeAction("idle");
+        scheduleWalk();
+        armSleep();
+
+        return true;
     }
 
     // la pausa col graffio contro il bordo fa parte della camminata
@@ -144,10 +194,13 @@ export default function App() {
             changeAction("idle");
             scheduleWalk();
             armHoverScratch();
+            armSleep();
         }
 
         function handleMove(event) {
             scheduleWalk();
+            // il mouse che si muove sopra di lui conta come "toccarlo": non si addormenta (ma se già dorme, non lo sveglia)
+            armSleep();
 
             if (!isPressed.current) return;
 
@@ -200,8 +253,12 @@ export default function App() {
                 setFacing(NATIVE_FACING);
                 changeAction("idle");
                 scheduleWalk();
+                armSleep();
             }
         });
+
+        window.petAPI?.getHint?.().then(setHint);
+        const offHint = window.petAPI?.onHint?.(setHint);
 
         const offAlarm = window.petAPI?.onAlarm?.((event) => {
             if (event.type === "start") startAlarm();
@@ -215,6 +272,7 @@ export default function App() {
         window.addEventListener("blur", endPress);
 
         scheduleWalk();
+        armSleep();
 
         return () => {
             window.removeEventListener("pointermove", handleMove);
@@ -226,10 +284,12 @@ export default function App() {
             offWalkScratch?.();
             offPlay?.();
             offAlarm?.();
+            offHint?.();
             clearTimeout(walkTimeout.current);
             clearTimeout(jumpTimeout.current);
             clearTimeout(resumeTimeout.current);
             clearTimeout(hoverScratchTimeout.current);
+            clearTimeout(sleepTimeout.current);
             window.petAPI?.cancelWalk(true);
             window.petAPI?.stopDrag();
         };
@@ -272,6 +332,9 @@ export default function App() {
         setIsHovered(false);
         clearTimeout(hoverScratchTimeout.current);
 
+        // toglie il mouse: i 5 minuti di quiete ripartono da adesso, non da quando l'ha mosso l'ultima volta
+        armSleep();
+
         if (isWalkPaused.current) {
             clearTimeout(resumeTimeout.current);
             resumeTimeout.current = setTimeout(startWalk, RESUME_WALK_DELAY);
@@ -311,6 +374,9 @@ export default function App() {
     function handleContextMenu(event) {
         event.preventDefault();
 
+        // il menu lo sveglia, così le voci (Giochiamo, Fammi parlare…) trovano un pet sveglio
+        wake();
+
         isWalkPaused.current = false;
         clearTimeout(resumeTimeout.current);
 
@@ -340,6 +406,9 @@ export default function App() {
             window.petAPI?.dismissAlarm?.();
             return;
         }
+
+        // se dorme, il clic lo sveglia e basta (niente salto)
+        if (wake()) return;
 
         // mentre graffia i click non contano
         if (actionRef.current === "scratch") return;
@@ -396,6 +465,8 @@ export default function App() {
             top: rect.top,
             size: rect.width,
             flipped,
+            // dove stanno le orecchie in questo sprite (se diverso dal seduto): il fumetto ci allinea la punta
+            ears: sprite.ears,
         });
     }, [action, flipped]);
 
@@ -405,7 +476,7 @@ export default function App() {
             type="button"
             className={`pet ${action}`}
             aria-label="Your Pixel Pet"
-            title="Miao!"
+            title={hint ?? "Miao!"}
             style={{ "--duration": `${sprite.frames / sprite.fps}s` }}
             onClick={handleClick}
             onContextMenu={handleContextMenu}

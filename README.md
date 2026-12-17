@@ -40,7 +40,7 @@ Al primo avvio Windows può mostrare questo avviso blu (SmartScreen). Succede pe
 
 Il pet compare in basso a destra dello schermo.
 
-- **Passa il mouse sopra di lui:** compare un cuoricino.
+- **Passa il mouse sopra di lui:** compare un cuoricino. Se tieni il mouse fermo, un suggerimento dice "Miao!" oppure, con la modalità sveglia accesa, la prossima pausa (per esempio "Prossima pausa: 12:30 ☕").
 - **Clicca:** salta in avanti.
 - **Tieni premuto e trascina:** lo sposti dove vuoi sullo schermo.
 - **Troppe coccole:** se lo clicchi tante volte di fila (6), o tieni il mouse fermo su di lui per qualche secondo senza cliccare, si stufa e graffia.

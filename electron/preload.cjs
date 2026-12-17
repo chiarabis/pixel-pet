@@ -25,6 +25,15 @@ contextBridge.exposeInMainWorld("petAPI", {
   },
   dismissAlarm: () => ipcRenderer.send("pet:alarm-dismiss"),
 
+  // Suggerimento sul pet (title): con la sveglia accesa "Prossima pausa: 12:30 ☕", altrimenti null.
+  // getHint lo chiede al caricamento, onHint riceve i cambiamenti.
+  getHint: () => ipcRenderer.invoke("pet:get-hint"),
+  onHint: (callback) => {
+    const listener = (_event, hint) => callback(hint);
+    ipcRenderer.on("pet:hint", listener);
+    return () => ipcRenderer.removeListener("pet:hint", listener);
+  },
+
   // Sposta la finestra in orizzontale durante il salto: direction = 1 destra, -1 sinistra
   jump: (options) => ipcRenderer.send("pet:jump", options),
   cancelJump: () => ipcRenderer.send("pet:jump-cancel"),

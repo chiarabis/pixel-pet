@@ -6,7 +6,7 @@ import { log } from "../log.js";
 import { haltPet } from "../movement/halt.js";
 import { cancelPlaySelection } from "../play/play.js";
 import { showAlarmBubble, hideAlarmBubble, onAlarmBubbleClose } from "../bubble/bubble.js";
-import { KINDS, MAX_CUSTOM_TEXT, breakText, dueBreak, firedAfterEdit, normalizeBreaks, todayKey } from "./schedule.js";
+import { KINDS, MAX_CUSTOM_TEXT, breakText, dueBreak, firedAfterEdit, hintText, nextBreak, normalizeBreaks, todayKey } from "./schedule.js";
 
 // Modalità sveglia: agli orari scelti il pet salta senza fermarsi e mostra un fumetto (es. "Coffee break ☕")
 // finché non lo si clicca. Gli orari valgono ogni giorno, finché la modalità è accesa.
@@ -27,10 +27,29 @@ export function isAlarmRinging() {
     return ringing !== null;
 }
 
-function sendToPet(event) {
+function sendToPet(event, channel = "pet:alarm") {
     const win = getPetWindow();
 
-    if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("pet:alarm", event);
+    if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, event);
+}
+
+// Il suggerimento che compare fermando il mouse sul pet: con la sveglia accesa dice la prossima pausa,
+// altrimenti è null e il pet mostra il suo "Miao!".
+function currentHint(now = new Date()) {
+    const alarm = getSettings().alarm;
+
+    return alarm.enabled ? hintText(nextBreak(now, alarm.breaks, alarm.fired)) : null;
+}
+
+// Si manda al pet solo quando cambia (il controllo gira ogni pochi secondi)
+let lastHint;
+
+function refreshHint(now = new Date()) {
+    const hint = currentHint(now);
+    if (hint === lastHint) return;
+
+    lastHint = hint;
+    sendToPet(hint, "pet:hint");
 }
 
 function applyEnabled(enabled, now = new Date()) {
@@ -44,6 +63,7 @@ function applyEnabled(enabled, now = new Date()) {
     log(`modalità sveglia: ${enabled ? "accesa" : "spenta"}`);
 
     if (!enabled) endAlarm();
+    refreshHint(now);
 }
 
 export function setAlarmEnabled(value) {
@@ -63,6 +83,7 @@ export function saveBreaks(input, now = new Date()) {
 
     updateSettings({ alarm: { ...alarm, breaks, fired } });
     log(`pause sveglia: ${breaks.map((item) => item.time).join(", ") || "nessuna"}`);
+    refreshHint(now);
 
     return getSettings().alarm;
 }
@@ -76,6 +97,7 @@ function startAlarm(item, now) {
     const alarm = getSettings().alarm;
     updateSettings({ alarm: { ...alarm, fired: { ...alarm.fired, [item.time]: todayKey(now) } } });
     log(`pausa delle ${item.time}: parte`);
+    refreshHint(now);
 
     // il pet smette di fare quello che faceva (camminata, corsa, scelta del punto di "Giochiamo")
     haltPet();
@@ -110,6 +132,9 @@ export function endAlarm(reason = "chiusa") {
 
 export function checkAlarms(now = new Date()) {
     const alarm = getSettings().alarm;
+
+    // anche a pausa passata il suggerimento cambia: la "prossima" è un'altra
+    refreshHint(now);
 
     if (!alarm.enabled || ringing) return;
 
@@ -162,6 +187,9 @@ export function registerAlarm() {
     // la X del fumetto e il clic sul pet chiudono la pausa
     onAlarmBubbleClose(endAlarm);
     ipcMain.on("pet:alarm-dismiss", endAlarm);
+
+    // la pagina del pet lo chiede appena si carica, poi riceve gli aggiornamenti da refreshHint
+    ipcMain.handle("pet:get-hint", () => currentHint());
 
     // la finestra riceve anche l'elenco dei tipi di pausa, così ce n'è una sola fonte (schedule.js)
     ipcMain.handle("alarm:get", () => ({

@@ -105,12 +105,15 @@ export function positionBubble() {
     const area = screen.getDisplayMatching(pet).workArea;
 
     // posizione dello sprite nella finestra del pet, comunicata dal renderer (cambia con CSS e specchio)
-    const { left, top, size, flipped } = getSpriteLayout();
+    const { left, top, size, flipped, ears } = getSpriteLayout();
     const scale = size / SPRITE_FRAME;
 
-    // punto tra le due orecchie: con lo sprite specchiato la colonna si riflette
-    const earsX = pet.x + left + (flipped ? SPRITE_FRAME - EARS_CENTER_X : EARS_CENTER_X) * scale;
-    const earsY = pet.y + top + EARS_DIP_Y * scale;
+    // punto tra le due orecchie, in pixel del frame: quello del gatto seduto, o quello che dice lo sprite
+    // in uso (da sdraiato la testa sta più in basso e a destra). Specchiato, la colonna si riflette.
+    const earsFrameX = ears?.x ?? EARS_CENTER_X;
+    const earsFrameY = ears?.y ?? EARS_DIP_Y;
+    const earsX = pet.x + left + (flipped ? SPRITE_FRAME - earsFrameX : earsFrameX) * scale;
+    const earsY = pet.y + top + earsFrameY * scale;
 
     const petCenterX = pet.x + WINDOW_SIZE / 2;
     const x = Math.min(area.x + area.width - width, Math.max(area.x, Math.round(petCenterX - width / 2 - BUBBLE_SHIFT_X)));
@@ -204,10 +207,13 @@ export function registerBubble() {
 
     // il renderer dice dove sta lo sprite nella finestra e se è specchiato
     ipcMain.on("pet:sprite-layout", (_event, layout) => {
-        const { left, top, size, flipped } = layout ?? {};
+        const { left, top, size, flipped, ears } = layout ?? {};
         if (![left, top, size].every(Number.isFinite) || size <= 0) return;
 
-        setSpriteLayout({ left, top, size, flipped: Boolean(flipped) });
+        // le orecchie sono facoltative: senza, valgono quelle del gatto seduto
+        const validEars = ears && Number.isFinite(ears.x) && Number.isFinite(ears.y) ? { x: ears.x, y: ears.y } : null;
+
+        setSpriteLayout({ left, top, size, flipped: Boolean(flipped), ears: validEars });
         bubbleTailX = null;
         positionBubble();
     });

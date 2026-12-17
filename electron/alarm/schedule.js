@@ -2,10 +2,11 @@
 // Una pausa è { time: "HH:MM", kind } e scatta una volta al giorno, all'ora indicata.
 
 export const KINDS = [
-    { kind: "coffee", label: "Caffè ☕", text: "Coffee break ☕" },
-    { kind: "cig", label: "Sigaretta 🚬", text: "Cig break 🚬" },
-    { kind: "lunch", label: "Pranzo 🍝", text: "Lunch break 🍝" },
-    { kind: "custom", label: "Inserisci pausa ✏️", text: null },
+    // emoji: quella che compare nel suggerimento sul pet ("Prossima pausa: 12:30 ☕")
+    { kind: "coffee", label: "Caffè ☕", text: "Coffee break ☕", emoji: "☕" },
+    { kind: "cig", label: "Sigaretta 🚬", text: "Cig break 🚬", emoji: "🚬" },
+    { kind: "lunch", label: "Pranzo 🍝", text: "Lunch break 🍝", emoji: "🍝" },
+    { kind: "custom", label: "Inserisci pausa ✏️", text: null, emoji: "⏰" },
 ];
 export const DEFAULT_KIND = "coffee";
 export const MAX_CUSTOM_TEXT = 24;
@@ -36,6 +37,25 @@ export function breakText(item) {
     if (item.kind === "custom") return item.text || CUSTOM_FALLBACK;
 
     return KINDS.find((entry) => entry.kind === item.kind)?.text ?? KINDS[0].text;
+}
+
+// La prossima pausa.
+export function nextBreak(now, breaks, fired) {
+    if (breaks.length === 0) return null;
+
+    const today = todayKey(now);
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const upcoming = breaks.find((item) => minutesOf(item.time) >= nowMinutes && fired[item.time] !== today);
+
+    return upcoming ? { ...upcoming, tomorrow: false } : { ...breaks[0], tomorrow: true };
+}
+
+export function hintText(next) {
+    if (!next) return null;
+
+    const emoji = KINDS.find((entry) => entry.kind === next.kind)?.emoji ?? "⏰";
+
+    return `Prossima pausa: ${next.tomorrow ? "domani " : ""}${next.time} ${emoji}`;
 }
 
 export function normalizeBreaks(input) {
